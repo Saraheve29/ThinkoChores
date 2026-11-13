@@ -3028,7 +3028,7 @@ ${recipeAiText}`}]}]
               <input value={recipeDraft.name} onChange={e=>setRecipeDraft(d=>({...d,name:e.target.value}))} placeholder="Recipe name" style={{width:"100%",boxSizing:"border-box",padding:"12px 16px",borderRadius:100,border:"1.5px solid rgba(90,120,72,0.25)",fontSize:15,fontWeight:600,color:"#1A1A10",outline:"none",marginBottom:10,background:"linear-gradient(135deg,rgba(230,200,180,0.92) 0%,rgba(210,195,220,0.92) 35%,rgba(190,215,200,0.92) 70%,rgba(220,210,185,0.92) 100%)"}}/>
               {/* Multi-photo upload + AI extraction */}
               <div style={{marginBottom:6}}>
-                <div style={{fontSize:11,fontWeight:700,color:"#3A5828",textTransform:"uppercase",letterSpacing:0.5,marginBottom:6}}>📷 Photos (up to 3 — great for multi-page recipes)</div>
+                <div style={{fontSize:11,fontWeight:700,color:"#3A5828",textTransform:"uppercase",letterSpacing:0.5,marginBottom:6}}>📷 Photos (up to 5 — great for multi-page recipes)</div>
                 <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"flex-start"}}>
                   {(recipeDraft.photos||[]).map((ph,pi)=>(
                     <div key={pi} style={{position:"relative",width:72,height:72,flexShrink:0}}>
@@ -3037,21 +3037,24 @@ ${recipeAiText}`}]}]
                         style={{position:"absolute",top:-7,right:-7,width:22,height:22,borderRadius:"50%",background:"#c03c3c",color:"#fff",border:"2px solid #fff",fontSize:13,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",fontWeight:900,lineHeight:1}}>×</button>
                     </div>
                   ))}
-                  {(recipeDraft.photos||[]).length<3&&(
+                  {(recipeDraft.photos||[]).length<5&&(
                     <label style={{width:72,height:72,borderRadius:12,border:"2px dashed rgba(90,120,72,0.35)",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",cursor:"pointer",background:"rgba(90,120,72,0.06)",gap:2,flexShrink:0}}>
                       <span style={{fontSize:20}}>📷</span>
                       <span style={{fontSize:10,color:"#5A7848",fontWeight:700,textAlign:"center",lineHeight:1.2}}>Add<br/>photo</span>
-                      <input type="file" accept="image/*" style={{display:"none"}} onChange={e=>{
-                        const f=e.target.files[0];if(!f)return;
-                        const reader=new FileReader();
-                        reader.onload=ev=>{
-                          const dataUrl=ev.target.result;
-                          setRecipeDraft(d=>{
-                            const newPhotos=[...(d.photos||[]),dataUrl].slice(0,3);
-                            return{...d,photos:newPhotos,photo:newPhotos[0]||d.photo,_photoMime:f.type||"image/jpeg"};
-                          });
-                        };
-                        reader.readAsDataURL(f);
+                      <input type="file" accept="image/*" multiple style={{display:"none"}} onChange={e=>{
+                        // pick one or several pages at once (up to 5 photos in total)
+                        const files=Array.from(e.target.files||[]);e.target.value="";
+                        files.forEach(f=>{
+                          const reader=new FileReader();
+                          reader.onload=ev=>{
+                            const dataUrl=ev.target.result;
+                            setRecipeDraft(d=>{
+                              const newPhotos=[...(d.photos||[]),dataUrl].slice(0,5);
+                              return{...d,photos:newPhotos,photo:newPhotos[0]||d.photo,_photoMime:f.type||"image/jpeg"};
+                            });
+                          };
+                          reader.readAsDataURL(f);
+                        });
                       }}/>
                     </label>
                   )}
@@ -3385,7 +3388,7 @@ Rules:
               <input value={recipeDraft.name} onChange={e=>setRecipeDraft(d=>({...d,name:e.target.value}))}
                 placeholder="Recipe name" style={{width:"100%",boxSizing:"border-box",padding:"12px 16px",borderRadius:100,border:"1.5px solid rgba(90,120,72,0.25)",fontSize:15,fontWeight:600,color:"#1A1A10",outline:"none",marginBottom:10,background:"rgba(255,255,255,0.9)"}}/>
               <div style={{marginBottom:6}}>
-                <div style={{fontSize:11,fontWeight:700,color:"#3A5828",textTransform:"uppercase",letterSpacing:0.5,marginBottom:6}}>📷 Photos (up to 3 — great for multi-page recipes)</div>
+                <div style={{fontSize:11,fontWeight:700,color:"#3A5828",textTransform:"uppercase",letterSpacing:0.5,marginBottom:6}}>📷 Photos (up to 5 — great for multi-page recipes)</div>
                 <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"flex-start"}}>
                   {(recipeDraft.photos||[]).map((ph,pi)=>(
                     <div key={pi} style={{position:"relative",width:72,height:72,flexShrink:0}}>
@@ -3394,21 +3397,24 @@ Rules:
                         style={{position:"absolute",top:-7,right:-7,width:22,height:22,borderRadius:"50%",background:"#c03c3c",color:"#fff",border:"2px solid #fff",fontSize:13,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",fontWeight:900,lineHeight:1}}>×</button>
                     </div>
                   ))}
-                  {(recipeDraft.photos||[]).length<3&&(
+                  {(recipeDraft.photos||[]).length<5&&(
                     <label style={{width:72,height:72,borderRadius:12,border:"2px dashed rgba(90,120,72,0.35)",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",cursor:"pointer",background:"rgba(90,120,72,0.06)",gap:2,flexShrink:0}}>
                       <span style={{fontSize:20}}>📷</span>
                       <span style={{fontSize:10,color:"#5A7848",fontWeight:700,textAlign:"center",lineHeight:1.2}}>Add<br/>photo</span>
-                      <input type="file" accept="image/*" style={{display:"none"}} onChange={e=>{
-                        const f=e.target.files[0];if(!f)return;
-                        const reader=new FileReader();
-                        reader.onload=ev=>{
-                          const dataUrl=ev.target.result;
-                          setRecipeDraft(d=>{
-                            const newPhotos=[...(d.photos||[]),dataUrl].slice(0,3);
-                            return{...d,photos:newPhotos,photo:newPhotos[0]||d.photo,_photoMime:f.type||"image/jpeg"};
-                          });
-                        };
-                        reader.readAsDataURL(f);
+                      <input type="file" accept="image/*" multiple style={{display:"none"}} onChange={e=>{
+                        // pick one or several pages at once (up to 5 photos in total)
+                        const files=Array.from(e.target.files||[]);e.target.value="";
+                        files.forEach(f=>{
+                          const reader=new FileReader();
+                          reader.onload=ev=>{
+                            const dataUrl=ev.target.result;
+                            setRecipeDraft(d=>{
+                              const newPhotos=[...(d.photos||[]),dataUrl].slice(0,5);
+                              return{...d,photos:newPhotos,photo:newPhotos[0]||d.photo,_photoMime:f.type||"image/jpeg"};
+                            });
+                          };
+                          reader.readAsDataURL(f);
+                        });
                       }}/>
                     </label>
                   )}
