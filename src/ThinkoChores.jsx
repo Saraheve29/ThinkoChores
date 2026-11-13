@@ -2522,6 +2522,10 @@ const sendMealToShop=(meal,label)=>{
             );
           })():(
             <>
+              <button onClick={()=>setRecipes(prev=>prev.map(x=>x.id===r.id?{...x,regular:!x.regular}:x))}
+                style={{width:"100%",padding:"11px",marginBottom:10,background:r.regular?"#5A7848":"#fff",color:r.regular?"#fff":"#3A5828",border:"1.5px solid rgba(90,120,72,0.4)",borderRadius:100,fontWeight:700,fontSize:14,cursor:"pointer",boxShadow:"0 2px 8px rgba(0,0,0,0.06)"}}>
+                {r.regular?"📌 In my regulars ✓ (tap to remove)":"📌 Add to my regulars"}
+              </button>
               <button onClick={()=>setRecipeEdit({id:r.id,name:r.name||"",ingredients:r.ingredients||"",method:r.method||"",description:r.description||""})}
                 style={{width:"100%",padding:"11px",marginBottom:14,background:"#fff",color:"#3A5828",border:"1.5px solid rgba(90,120,72,0.4)",borderRadius:100,fontWeight:700,fontSize:14,cursor:"pointer",boxShadow:"0 2px 8px rgba(0,0,0,0.06)"}}>
                 ✏️ Edit recipe — ingredients, method, notes
@@ -3188,6 +3192,36 @@ Rules:
       {mealTab==="recipes"&&(
         <div style={{padding:"8px 16px 16px"}}>
 
+          {/* 📌 My regulars — the recipes you make all the time, one tap away */}
+          {(()=>{
+            const regs=recipes.filter(r=>r.regular);
+            return(
+              <div style={{background:"rgba(255,255,255,0.95)",borderRadius:18,padding:"14px",marginBottom:12,border:"2px solid rgba(90,120,72,0.4)",boxShadow:"0 2px 12px rgba(0,0,0,0.08)"}}>
+                <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:regs.length?10:4}}>
+                  <div style={{fontFamily:"Georgia,serif",fontWeight:700,fontSize:17,color:"#1A2810"}}>📌 My regulars</div>
+                  {regs.length>0&&<span style={{fontSize:12,color:"#fff",fontWeight:800,background:"#5A7848",borderRadius:100,padding:"3px 10px"}}>{regs.length}</span>}
+                </div>
+                {regs.length===0?(
+                  <div style={{fontSize:13,color:"#5A4A30",lineHeight:1.5}}>The meals you make all the time, kept here so you don't have to search. Tap <b>📌</b> on any recipe below to add it.</div>
+                ):(
+                  <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+                    {regs.map(r=>{
+                      const cat=RECIPE_CATS.find(c=>c.id===r.category&&c.id!=="all"&&c.id!=="other");
+                      return(
+                        <button key={r.id} onClick={()=>setRecipeDetail(r)}
+                          style={{display:"flex",alignItems:"center",gap:8,padding:"10px",background:"#F3F8EE",border:"1.5px solid rgba(90,120,72,0.3)",borderRadius:14,cursor:"pointer",textAlign:"left",minWidth:0}}>
+                          {r.photo?<img src={r.photo} alt="" style={{width:36,height:36,borderRadius:10,objectFit:"cover",flexShrink:0}}/>
+                            :<span style={{fontSize:24,flexShrink:0}}>{cat?cat.icon:"🍽️"}</span>}
+                          <span style={{fontSize:13,fontWeight:700,color:"#1A1A10",lineHeight:1.3,overflow:"hidden",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical"}}>{r.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           {/* Add + Auto-categorise buttons */}
           <button onClick={()=>setAddingRecipe(true)} style={{width:"100%",padding:"14px",background:"#5A7848",color:"#fff",border:"none",borderRadius:100,fontWeight:700,fontSize:15,cursor:"pointer",marginBottom:10,boxShadow:"0 3px 12px rgba(58,80,38,0.28)",display:"flex",alignItems:"center",justifyContent:"center",gap:10}}>
             <span style={{fontSize:18}}>+</span> Add Recipe
@@ -3480,6 +3514,11 @@ Rules:
                         <span style={{fontSize:11,color:"#8A8070"}}>{r.ingredients?r.ingredients.split("\n").filter(Boolean).length+" ingredients":"No ingredients"}</span>
                       </div>
                     </div>
+                    <button onClick={e=>{e.stopPropagation();setRecipes(prev=>prev.map(rx=>rx.id===r.id?{...rx,regular:!rx.regular}:rx));}}
+                      title={r.regular?"Remove from my regulars":"Add to my regulars"}
+                      style={{background:r.regular?"#5A7848":"rgba(90,80,60,0.06)",border:r.regular?"none":"1.5px dashed rgba(90,120,72,0.4)",borderRadius:10,width:34,height:34,fontSize:16,cursor:"pointer",flexShrink:0,lineHeight:1,filter:r.regular?"none":"grayscale(1) opacity(0.55)"}}>
+                      📌
+                    </button>
                     <button onClick={e=>{e.stopPropagation();setRecipes(prev=>prev.map(rx=>rx.id===r.id?{...rx,favourite:!rx.favourite}:rx));}}
                       style={{background:"none",border:"none",fontSize:22,cursor:"pointer",padding:"4px",flexShrink:0,lineHeight:1}}>
                       {r.favourite?"❤️":"🤍"}
@@ -4931,6 +4970,70 @@ export default function App(){
     return()=>window.removeEventListener('beforeinstallprompt',handler);
   },[]);
   const [userName,setUserName]=useState(()=>{try{return localStorage.getItem('chores_username')||'';}catch{return '';}}); 
+
+  // ── 💾 Backup & restore — everything lives only in this phone's browser, so keep a copy as a file ──
+  const BACKUP_KEY='thinko_last_backup';
+  const [lastBackup,setLastBackup]=useState(()=>{try{return Number(localStorage.getItem(BACKUP_KEY))||0;}catch{return 0;}});
+  const [persisted,setPersisted]=useState(null);
+  const restoreRef=useRef(null);
+  useEffect(()=>{
+    // Ask Chrome to protect this app's storage so it isn't cleared to save space
+    try{
+      if(navigator.storage&&navigator.storage.persist){
+        navigator.storage.persisted().then(p=>{if(p)setPersisted(true);else navigator.storage.persist().then(ok=>setPersisted(!!ok));}).catch(()=>{});
+      }
+    }catch{}
+  },[]);
+  const makeBackup=()=>{
+    const data={};
+    for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k!==BACKUP_KEY)data[k]=localStorage.getItem(k);}
+    const d=new Date();
+    const stamp=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    const json=JSON.stringify({app:'ThinkoChores',version:1,savedAt:d.toISOString(),data});
+    return {json,name:`ThinkoChores-backup-${stamp}.json`,count:Object.keys(data).length};
+  };
+  const markBackedUp=()=>{const t=Date.now();try{localStorage.setItem(BACKUP_KEY,String(t));}catch{}setLastBackup(t);};
+  const downloadBackup=()=>{
+    const b=makeBackup();
+    const blob=new Blob([b.json],{type:'application/json'});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');a.href=url;a.download=b.name;document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(url);a.remove();},1500);
+    markBackedUp();
+    alert(`💾 Backup saved!\n\nLook for "${b.name}" in your Downloads folder.\n\nTip: also tap "Save to Google Drive" so a copy is safe even if your phone is lost or cleared.`);
+  };
+  const shareBackup=async()=>{
+    const b=makeBackup();
+    try{
+      const file=new File([b.json],b.name,{type:'application/json'});
+      if(navigator.canShare&&navigator.canShare({files:[file]})){
+        await navigator.share({files:[file],title:'ThinkoChores backup'});
+        markBackedUp();
+        return;
+      }
+    }catch(e){if(e&&e.name==='AbortError')return;}
+    downloadBackup();
+  };
+  const restoreBackup=file=>{
+    if(!file)return;
+    const reader=new FileReader();
+    reader.onload=ev=>{
+      try{
+        const obj=JSON.parse(ev.target.result);
+        if(!obj||obj.app!=='ThinkoChores'||!obj.data||typeof obj.data!=='object'){alert("That file isn't a ThinkoChores backup.");return;}
+        const when=obj.savedAt?new Date(obj.savedAt).toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'an earlier date';
+        if(!window.confirm(`Restore your ThinkoChores backup from ${when}?\n\nThis replaces what's in the app now with the backup.`))return;
+        Object.entries(obj.data).forEach(([k,v])=>{try{localStorage.setItem(k,typeof v==='string'?v:JSON.stringify(v));}catch{}});
+        markBackedUp();
+        alert('✅ All restored! The app will now reload.');
+        window.location.reload();
+      }catch(e){alert("Sorry — that file couldn't be read. Make sure it's a ThinkoChores backup (.json).");}
+    };
+    reader.readAsText(file);
+  };
+  const daysSinceBackup=lastBackup?Math.floor((Date.now()-lastBackup)/86400000):null;
+  const hasData=(()=>{try{return ['chores_recipes','chores_shop','chores_meal','chores_pri','hw_tasks','chores_pantry'].some(k=>{const v=localStorage.getItem(k);return v&&v.length>8;});}catch{return false;}})();
+  const backupDue=hasData&&(daysSinceBackup===null||daysSinceBackup>=7);
   const [nameSaved,setNameSaved]=useState(false);
 
   const [priData,setPriDataRaw]=useState(()=>{
@@ -5059,6 +5162,18 @@ export default function App(){
         <div style={{fontSize:12,color:'#3A2A18',fontWeight:600,marginTop:4,opacity:0.75}}>Your home, organised 🦔</div>
       </div>
 
+      {/* 💾 Weekly backup reminder */}
+      {backupDue&&(
+        <div style={{margin:'0 16px 14px',padding:'14px',background:'rgba(255,255,255,0.96)',borderRadius:18,border:'2px solid rgba(230,126,34,0.55)',boxShadow:'0 2px 12px rgba(0,0,0,0.10)'}}>
+          <div style={{fontSize:15,fontWeight:800,color:'#8B4513',marginBottom:4}}>💾 Time for a backup</div>
+          <div style={{fontSize:13,color:'#5A4A30',lineHeight:1.5,marginBottom:10}}>{daysSinceBackup===null?"You haven't backed up yet.":`Last backup was ${daysSinceBackup} days ago.`} Your recipes, lists and plans only live on this phone, so keep a copy safe.</div>
+          <div style={{display:'flex',gap:8}}>
+            <button onClick={shareBackup} style={{flex:1,padding:'11px 6px',background:'#5A7848',color:'#fff',border:'none',borderRadius:100,fontWeight:700,fontSize:13,cursor:'pointer'}}>☁️ Save to Google Drive</button>
+            <button onClick={downloadBackup} style={{flex:1,padding:'11px 6px',background:'#fff',color:'#3A5828',border:'1.5px solid rgba(90,120,72,0.4)',borderRadius:100,fontWeight:700,fontSize:13,cursor:'pointer'}}>📥 Save to phone</button>
+          </div>
+        </div>
+      )}
+
       {/* 4 Tiles */}
       <div style={{padding:'0 16px',display:'grid',gridTemplateColumns:'1fr 1fr',gap:14}}>
         {TILES.map(t=>(
@@ -5101,6 +5216,21 @@ export default function App(){
             {nameSaved?'Saved! 🦔':'Save ✓'}
           </button>
         </div>
+      </div>
+
+      {/* 💾 Backup & restore */}
+      <div style={{margin:'20px 16px 0',padding:'16px',background:'rgba(255,255,255,0.95)',borderRadius:20,border:'1.5px solid rgba(90,120,72,0.3)',boxShadow:'0 2px 12px rgba(0,0,0,0.08)'}}>
+        <div style={{fontFamily:'Georgia,serif',fontSize:17,fontWeight:700,color:'#1A2810',marginBottom:4}}>💾 Backup & restore</div>
+        <div style={{fontSize:12,color:'#5A4A30',lineHeight:1.5,marginBottom:12}}>
+          {lastBackup?`Last backup: ${new Date(lastBackup).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}`:'No backup yet'}
+          {persisted===true&&' · 🔒 Storage protected'}
+        </div>
+        <div style={{display:'flex',gap:8,marginBottom:8}}>
+          <button onClick={shareBackup} style={{flex:1,padding:'12px 6px',background:'#5A7848',color:'#fff',border:'none',borderRadius:100,fontWeight:700,fontSize:13,cursor:'pointer'}}>☁️ Save to Google Drive</button>
+          <button onClick={downloadBackup} style={{flex:1,padding:'12px 6px',background:'#fff',color:'#3A5828',border:'1.5px solid rgba(90,120,72,0.4)',borderRadius:100,fontWeight:700,fontSize:13,cursor:'pointer'}}>📥 Save to phone</button>
+        </div>
+        <button onClick={()=>restoreRef.current&&restoreRef.current.click()} style={{width:'100%',padding:'11px',background:'rgba(90,80,60,0.07)',color:'#5A4A30',border:'1px solid rgba(90,80,60,0.2)',borderRadius:100,fontWeight:700,fontSize:13,cursor:'pointer'}}>📂 Restore from a backup file</button>
+        <input ref={restoreRef} type="file" accept=".json,application/json" style={{display:'none'}} onChange={e=>{restoreBackup(e.target.files[0]);e.target.value='';}}/>
       </div>
 
       <NavBar current="home" setScreen={setScreen}/>
