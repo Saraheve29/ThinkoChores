@@ -1436,6 +1436,25 @@ const splitShopLine=txt=>{
 // Short tidy name for summaries: "½ tsp freshly ground black pepper" → "Black pepper"
 const shopName=txt=>{const k=shopKey(txt);return k?k.charAt(0).toUpperCase()+k.slice(1):String(txt||"").trim();};
 // Tap water in a recipe isn't something you buy
+// ── 📸 Dish photos: kept in IndexedDB (phone's bigger storage) so they survive reopening the app ──
+const PHOTO_DB='thinko_photos',PHOTO_STORE='dish';
+const photoDb=()=>new Promise((res,rej)=>{try{const r=indexedDB.open(PHOTO_DB,1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains(PHOTO_STORE))r.result.createObjectStore(PHOTO_STORE);};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}catch(e){rej(e);}});
+const photoTx=(mode,fn)=>photoDb().then(db=>new Promise((res,rej)=>{const tx=db.transaction(PHOTO_STORE,mode);const st=tx.objectStore(PHOTO_STORE);const out=fn(st);tx.oncomplete=()=>res(out&&out.result!==undefined?out.result:undefined);tx.onerror=()=>rej(tx.error);}));
+const dishPhotoSet=(id,dataUrl)=>photoTx('readwrite',st=>st.put(dataUrl,String(id)));
+const dishPhotoDel=id=>photoTx('readwrite',st=>st.delete(String(id))).catch(()=>{});
+const dishPhotoAll=()=>photoDb().then(db=>new Promise(res=>{const out={};const tx=db.transaction(PHOTO_STORE,'readonly');const c=tx.objectStore(PHOTO_STORE).openCursor();c.onsuccess=()=>{const cur=c.result;if(cur){out[cur.key]=cur.value;cur.continue();}else res(out);};c.onerror=()=>res(out);})).catch(()=>({}));
+// Shrink a photo so it's small to store but still looks good on a phone
+const shrinkPhoto=(file,max=900,q=0.72)=>new Promise((res,rej)=>{
+  const rd=new FileReader();
+  rd.onload=ev=>{const img=new Image();img.onload=()=>{let w=img.naturalWidth,h=img.naturalHeight;if(w>max||h>max){if(w>h){h=Math.round(h*max/w);w=max;}else{w=Math.round(w*max/h);h=max;}}
+    const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(img,0,0,w,h);res(c.toDataURL('image/jpeg',q));};img.onerror=()=>rej(new Error('Could not read that photo'));img.src=ev.target.result;};
+  rd.onerror=()=>rej(rd.error);rd.readAsDataURL(file);
+});
+
+// Same recipe saved twice? Compare names ignoring case, punctuation, brackets and filler words
+const recipeDupKey=n=>String(n||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\([^)]*\)/g," ").replace(/&/g," and ")
+  .replace(/[^a-z0-9 ]/g," ").replace(/\b(recipe|easy|quick|simple|homemade|home made|best|the|a|my|style|copycat|fakeaway)\b/g," ").replace(/\s+/g," ").trim();
+
 const isTapWater=txt=>/^(cold |boiling |hot |warm |tap |lukewarm )?water$/.test(shopKey(txt));
 // ── 🏠 In my cupboard: things already at home (leftovers + staples) so you don't buy them twice ──
 const PANTRY_KEY='chores_pantry';
@@ -2198,6 +2217,19 @@ function MealPlanner({data,setData,shopData,setShopData,setScreen}) {
 
   /* ── Recipe categories: by hand + automatic ── */
   const [catEditFor,setCatEditFor]=useState(null);
+  const [dishPhotos,setDishPhotos]=useState({});   // recipe id → photo of the finished dish
+  useEffect(()=>{dishPhotoAll().then(setDishPhotos);},[]);
+  const thumbOf=r=>(r&&(dishPhotos[String(r.id)]||r.photo))||"";
+  const dishInputRef=useRef(null);
+  const saveDishPhoto=async(id,file)=>{
+    if(!file)return;
+    try{
+      const url=await shrinkPhoto(file);
+      await dishPhotoSet(id,url);
+      setDishPhotos(p=>({...p,[String(id)]:url}));
+    }catch(e){alert("Sorry — that photo couldn't be saved. "+(e&&e.message?e.message:""));}
+  };
+  const removeDishPhoto=id=>{dishPhotoDel(id);setDishPhotos(p=>{const n={...p};delete n[String(id)];return n;});};
   const [recipeEdit,setRecipeEdit]=useState(null);   // {id,name,ingredients,method,description} while editing a recipe   // recipe id whose "change category" panel is open
   const [handSort,setHandSort]=useState(null);       // {ids:[...], idx} while sorting by hand
   const [sortBusy,setSortBusy]=useState(null);       // progress text while auto-sorting
@@ -2212,7 +2244,17 @@ function MealPlanner({data,setData,shopData,setShopData,setScreen}) {
     return upd;
   }));
   // Every save button uses this: instant guess now, then the AI double-checks in the background
+  const findDup=(name,exceptId)=>{const k=recipeDupKey(name);return k.length>=3?recipes.find(x=>x.id!==exceptId&&recipeDupKey(x.name)===k):null;};
+  const dupGroups=(()=>{const m={};recipes.forEach(x=>{const k=recipeDupKey(x.name);if(k.length>=3)(m[k]=m[k]||[]).push(x);});return Object.values(m).filter(g=>g.length>1);})();
+  const dupIds=new Set(dupGroups.flat().map(x=>x.id));
+  const dupWarn=name=>{const d=findDup(name);return d?(
+    <div style={{margin:"-4px 0 10px",padding:"8px 12px",background:"#FFF4E8",border:"1.5px solid rgba(230,126,34,0.5)",borderRadius:12,fontSize:13,color:"#8B4513",fontWeight:700,lineHeight:1.4}}>
+      ⚠️ You already have <b>"{d.name}"</b> saved.{" "}
+      <span onClick={()=>{setAddingRecipe(false);setRecipeDetail(d);}} style={{textDecoration:"underline",cursor:"pointer"}}>Open it</span>
+    </div>):null;};
   const saveNewRecipe=(draft,extra={})=>{
+    const dup=findDup(draft.name);
+    if(dup&&!window.confirm(`⚠️ You already have "${dup.name}" saved.\n\nSave this as another copy anyway?\n\n(Tap Cancel to keep just the one you have.)`)) return null;
     const r={...draft,...extra,id:Date.now()+Math.random(),created:Date.now()};
     if(!r.catManual) r.category=guessCat(r)||"other";
     if(!r.cuisineManual&&!r.cuisine) r.cuisine="other";
@@ -2403,10 +2445,35 @@ const sendMealToShop=(meal,label)=>{
               style={{background:"none",border:"none",fontSize:24,cursor:"pointer",padding:"4px",lineHeight:1}}>
               {r.favourite?"❤️":"🤍"}
             </button>
-            <button onClick={()=>{setRecipes(rs=>rs.filter(x=>x.id!==r.id));setRecipeDetail(null);}} style={{background:"rgba(192,57,43,0.15)",color:"#c0392b",border:"1px solid rgba(192,57,43,0.3)",borderRadius:10,padding:"6px 12px",fontWeight:700,fontSize:13,cursor:"pointer"}}>🗑 Delete</button>
+            <button onClick={()=>{removeDishPhoto(r.id);setRecipes(rs=>rs.filter(x=>x.id!==r.id));setRecipeDetail(null);}} style={{background:"rgba(192,57,43,0.15)",color:"#c0392b",border:"1px solid rgba(192,57,43,0.3)",borderRadius:10,padding:"6px 12px",fontWeight:700,fontSize:13,cursor:"pointer"}}>🗑 Delete</button>
           </div>
         }/>
         <div style={{padding:"16px 14px"}}>
+          {/* 📸 Photo of the finished dish */}
+          {(()=>{
+            const dp=dishPhotos[String(r.id)];
+            return(
+              <div style={{marginBottom:14}}>
+                {dp?(
+                  <div style={{position:"relative"}}>
+                    <img src={dp} alt={r.name} style={{width:"100%",maxHeight:300,objectFit:"cover",borderRadius:20,display:"block",boxShadow:"0 4px 18px rgba(0,0,0,0.12)"}}/>
+                    <div style={{position:"absolute",bottom:10,right:10,display:"flex",gap:6}}>
+                      <button onClick={()=>dishInputRef.current&&dishInputRef.current.click()} style={{padding:"7px 12px",borderRadius:100,border:"none",background:"rgba(255,255,255,0.95)",color:"#2A4020",fontWeight:700,fontSize:12,cursor:"pointer",boxShadow:"0 2px 8px rgba(0,0,0,0.2)"}}>📸 Change</button>
+                      <button onClick={()=>{if(window.confirm("Remove the photo of this dish?"))removeDishPhoto(r.id);}} style={{padding:"7px 12px",borderRadius:100,border:"none",background:"rgba(255,255,255,0.95)",color:"#c0392b",fontWeight:700,fontSize:12,cursor:"pointer",boxShadow:"0 2px 8px rgba(0,0,0,0.2)"}}>🗑 Remove</button>
+                    </div>
+                  </div>
+                ):(
+                  <button onClick={()=>dishInputRef.current&&dishInputRef.current.click()}
+                    style={{width:"100%",padding:"22px 14px",borderRadius:20,border:"2px dashed rgba(90,120,72,0.5)",background:"rgba(255,255,255,0.92)",color:"#2A4020",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:4}}>
+                    <span style={{fontSize:32}}>📸</span>
+                    <span style={{fontWeight:800,fontSize:15}}>Add a photo of the dish</span>
+                    <span style={{fontSize:12,color:"#5A4A30"}}>Take one now or choose from your gallery</span>
+                  </button>
+                )}
+                <input ref={dishInputRef} type="file" accept="image/*" style={{display:"none"}} onChange={e=>{const f=e.target.files&&e.target.files[0];e.target.value="";saveDishPhoto(r.id,f);}}/>
+              </div>
+            );
+          })()}
           {/* Photo gallery — show all uploaded photos */}
           {(()=>{
             const allPhotos=[...(r.photos||[])].filter(Boolean);
@@ -2877,6 +2944,7 @@ ${importText}`};
               <div style={{fontFamily:"Georgia,serif",fontWeight:700,fontSize:16,color:"#1A1A10",marginBottom:12}}>💡 New idea</div>
               <input value={recipeDraft.name} onChange={e=>setRecipeDraft(d=>({...d,name:e.target.value}))} placeholder="Meal name"
                 style={{width:"100%",boxSizing:"border-box",padding:"11px 16px",borderRadius:100,border:"1.5px solid rgba(90,120,72,0.25)",fontSize:14,fontWeight:600,color:"#1A1A10",outline:"none",marginBottom:10,background:"linear-gradient(135deg,rgba(230,200,180,0.92) 0%,rgba(210,195,220,0.92) 35%,rgba(190,215,200,0.92) 70%,rgba(220,210,185,0.92) 100%)"}}/>
+              {dupWarn(recipeDraft.name)}
               {/* Photo upload */}
               <label style={{display:"flex",alignItems:"center",gap:10,padding:"10px 14px",background:"rgba(90,120,72,0.06)",borderRadius:16,border:"1.5px dashed rgba(90,120,72,0.22)",cursor:"pointer",marginBottom:10}}>
                 {recipeDraft.photo
@@ -2909,7 +2977,7 @@ ${importText}`};
               <div style={{display:"flex",gap:8}}>
                 <button onClick={()=>{
                   if(!recipeDraft.name.trim())return;
-                  saveNewRecipe(recipeDraft,{savedAt:new Date().toISOString()});
+                  if(!saveNewRecipe(recipeDraft,{savedAt:new Date().toISOString()}))return;
                   setRecipeDraft({name:'',description:'',ingredients:'',method:'',url:'',pinUrl:'',photo:''});
                   setAddingRecipe(false);
                 }} style={{flex:1,padding:"12px",background:"linear-gradient(135deg,rgba(230,200,180,0.92) 0%,rgba(210,195,220,0.92) 35%,rgba(190,215,200,0.92) 70%,rgba(220,210,185,0.92) 100%)",color:"#2A1A08",border:"none",borderRadius:100,fontFamily:"Georgia,serif",fontWeight:700,fontSize:14,cursor:"pointer"}}>
@@ -3026,6 +3094,7 @@ ${recipeAiText}`}]}]
                 ))}
               </div>
               <input value={recipeDraft.name} onChange={e=>setRecipeDraft(d=>({...d,name:e.target.value}))} placeholder="Recipe name" style={{width:"100%",boxSizing:"border-box",padding:"12px 16px",borderRadius:100,border:"1.5px solid rgba(90,120,72,0.25)",fontSize:15,fontWeight:600,color:"#1A1A10",outline:"none",marginBottom:10,background:"linear-gradient(135deg,rgba(230,200,180,0.92) 0%,rgba(210,195,220,0.92) 35%,rgba(190,215,200,0.92) 70%,rgba(220,210,185,0.92) 100%)"}}/>
+              {dupWarn(recipeDraft.name)}
               {/* Multi-photo upload + AI extraction */}
               <div style={{marginBottom:6}}>
                 <div style={{fontSize:11,fontWeight:700,color:"#3A5828",textTransform:"uppercase",letterSpacing:0.5,marginBottom:6}}>📷 Photos (up to 5 — great for multi-page recipes)</div>
@@ -3152,7 +3221,7 @@ Rules:
                 <button onClick={()=>{setAddingRecipe(false);setRecipeDraft({name:"",description:"",ingredients:"",method:"",url:"",photo:"",photos:[],category:"other",cuisine:"other",favourite:false});}} style={{flex:1,background:"rgba(90,80,60,0.08)",color:"#8A8070",border:"none",borderRadius:100,padding:"11px",fontWeight:600,fontSize:13,cursor:"pointer"}}>Cancel</button>
                 <button onClick={async()=>{
                   if(!recipeDraft.name.trim())return;
-                  saveNewRecipe(recipeDraft);
+                  if(!saveNewRecipe(recipeDraft))return;
                   setRecipeDraft({name:"",description:"",ingredients:"",method:"",url:"",photo:"",photos:[],category:"other",cuisine:"other",favourite:false});
                   setAddingRecipe(false);
                 }} disabled={recipeAiLoading}
@@ -3174,8 +3243,8 @@ Rules:
             {recipes.filter(r=>(recipeCatFilter==="all"||(r.category||"other")===recipeCatFilter)&&(recipeCuisineFilter==="any"||(r.cuisine||"other")===recipeCuisineFilter)).map(r=>(
               <div key={r.id} style={{background:"linear-gradient(135deg,rgba(230,200,180,0.92) 0%,rgba(210,195,220,0.92) 35%,rgba(190,215,200,0.92) 70%,rgba(220,210,185,0.92) 100%)",borderRadius:18,overflow:"hidden",boxShadow:"0 2px 12px rgba(0,0,0,0.07)",border:"1px solid rgba(90,120,72,0.12)",cursor:"pointer"}}
                 onClick={()=>setRecipeDetail(r)}>
-                {r.photo
-                  ?<img src={r.photo} alt={r.name} style={{width:"100%",height:100,objectFit:"cover"}}/>
+                {thumbOf(r)
+                  ?<img src={thumbOf(r)} alt={r.name} style={{width:"100%",height:100,objectFit:"cover"}}/>
                   :<div style={{width:"100%",height:80,background:"linear-gradient(135deg,rgba(230,200,180,0.92) 0%,rgba(210,195,220,0.92) 35%,rgba(190,215,200,0.92) 70%,rgba(220,210,185,0.92) 100%)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:32}}>{r.pinUrl?"📌":"🍽️"}</div>
                 }
                 <div style={{padding:"8px 10px"}}>
@@ -3213,7 +3282,7 @@ Rules:
                       return(
                         <button key={r.id} onClick={()=>setRecipeDetail(r)}
                           style={{display:"flex",alignItems:"center",gap:8,padding:"10px",background:"#F3F8EE",border:"1.5px solid rgba(90,120,72,0.3)",borderRadius:14,cursor:"pointer",textAlign:"left",minWidth:0}}>
-                          {r.photo?<img src={r.photo} alt="" style={{width:36,height:36,borderRadius:10,objectFit:"cover",flexShrink:0}}/>
+                          {thumbOf(r)?<img src={thumbOf(r)} alt="" style={{width:36,height:36,borderRadius:10,objectFit:"cover",flexShrink:0}}/>
                             :<span style={{fontSize:24,flexShrink:0}}>{cat?cat.icon:"🍽️"}</span>}
                           <span style={{fontSize:13,fontWeight:700,color:"#1A1A10",lineHeight:1.3,overflow:"hidden",display:"-webkit-box",WebkitLineClamp:2,WebkitBoxOrient:"vertical"}}>{r.name}</span>
                         </button>
@@ -3224,6 +3293,25 @@ Rules:
               </div>
             );
           })()}
+
+          {/* 👯 Recipes saved more than once */}
+          {dupGroups.length>0&&(
+            <div style={{background:"rgba(255,255,255,0.96)",borderRadius:18,padding:"14px",marginBottom:12,border:"2px solid rgba(230,126,34,0.55)",boxShadow:"0 2px 12px rgba(0,0,0,0.08)"}}>
+              <div style={{fontSize:15,fontWeight:800,color:"#8B4513",marginBottom:4}}>👯 {dupGroups.length} recipe{dupGroups.length===1?" is":"s are"} saved more than once</div>
+              <div style={{fontSize:12,color:"#5A4A30",marginBottom:8,lineHeight:1.5}}>Tap one to open it, then use 🗑 Delete on the copy you don't need.</div>
+              {dupGroups.map((g,gi)=>(
+                <div key={gi} style={{marginBottom:8}}>
+                  <div style={{fontSize:13,fontWeight:800,color:"#1A1A10",marginBottom:4}}>{g[0].name} <span style={{color:"#8B4513"}}>×{g.length}</span></div>
+                  <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+                    {g.map((x,xi)=>{const n=String(x.ingredients||"").split("\n").filter(Boolean).length;return(
+                      <button key={x.id} onClick={()=>setRecipeDetail(x)} style={{padding:"7px 12px",borderRadius:100,border:"1.5px solid rgba(90,120,72,0.35)",background:"#F3F8EE",color:"#2A4020",fontWeight:700,fontSize:12,cursor:"pointer"}}>
+                        Copy {xi+1} · {n} ingredient{n===1?"":"s"}{dishPhotos[String(x.id)]?" · 📸":""}
+                      </button>);})}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Add + Auto-categorise buttons */}
           <button onClick={()=>setAddingRecipe(true)} style={{width:"100%",padding:"14px",background:"#5A7848",color:"#fff",border:"none",borderRadius:100,fontWeight:700,fontSize:15,cursor:"pointer",marginBottom:10,boxShadow:"0 3px 12px rgba(58,80,38,0.28)",display:"flex",alignItems:"center",justifyContent:"center",gap:10}}>
@@ -3278,7 +3366,7 @@ Rules:
                 </div>
                 <div style={{display:"flex",gap:12,alignItems:"center",marginBottom:14}}>
                   <div style={{width:56,height:56,borderRadius:14,background:"#5A7848",display:"flex",alignItems:"center",justifyContent:"center",fontSize:28,flexShrink:0,overflow:"hidden"}}>
-                    {cur.photo?<img src={cur.photo} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:"🍽️"}
+                    {thumbOf(cur)?<img src={thumbOf(cur)} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:"🍽️"}
                   </div>
                   <div style={{flex:1,minWidth:0}}>
                     <div style={{fontFamily:"Georgia,serif",fontWeight:700,fontSize:18,color:"#1A1A10",lineHeight:1.3}}>{cur.name}</div>
@@ -3387,6 +3475,7 @@ Rules:
               </div>
               <input value={recipeDraft.name} onChange={e=>setRecipeDraft(d=>({...d,name:e.target.value}))}
                 placeholder="Recipe name" style={{width:"100%",boxSizing:"border-box",padding:"12px 16px",borderRadius:100,border:"1.5px solid rgba(90,120,72,0.25)",fontSize:15,fontWeight:600,color:"#1A1A10",outline:"none",marginBottom:10,background:"rgba(255,255,255,0.9)"}}/>
+              {dupWarn(recipeDraft.name)}
               <div style={{marginBottom:6}}>
                 <div style={{fontSize:11,fontWeight:700,color:"#3A5828",textTransform:"uppercase",letterSpacing:0.5,marginBottom:6}}>📷 Photos (up to 5 — great for multi-page recipes)</div>
                 <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"flex-start"}}>
@@ -3474,7 +3563,7 @@ Rules:
                 <button onClick={()=>{setAddingRecipe(false);setRecipeDraft({name:"",description:"",ingredients:"",method:"",url:"",pinUrl:"",photo:"",category:"other",cuisine:"other"});}} style={{flex:1,background:"rgba(90,80,60,0.08)",color:"#8A8070",border:"none",borderRadius:100,padding:"11px",fontWeight:600,fontSize:13,cursor:"pointer"}}>Cancel</button>
                 <button onClick={()=>{
                   if(!recipeDraft.name.trim())return;
-                  saveNewRecipe(recipeDraft);
+                  if(!saveNewRecipe(recipeDraft))return;
                   setAddingRecipe(false);
                   setRecipeDraft({name:"",description:"",ingredients:"",method:"",url:"",pinUrl:"",photo:"",photos:[],category:"other",cuisine:"other",favourite:false});
                 }} style={{flex:2,background:"#5A7848",color:"#fff",border:"none",borderRadius:100,padding:"13px",fontWeight:700,fontSize:14,cursor:"pointer",boxShadow:"0 3px 12px rgba(58,80,38,0.28)"}}>
@@ -3509,11 +3598,12 @@ Rules:
                   <div key={r.id} onClick={()=>setRecipeDetail(r)}
                     style={{background:"linear-gradient(135deg,rgba(230,200,180,0.92) 0%,rgba(210,195,220,0.92) 35%,rgba(190,215,200,0.92) 70%,rgba(220,210,185,0.92) 100%)",borderRadius:18,padding:"14px 16px",boxShadow:"0 2px 12px rgba(0,0,0,0.06)",border:"1px solid rgba(90,120,72,0.15)",cursor:"pointer",display:"flex",alignItems:"center",gap:12}}>
                     <div style={{width:48,height:48,borderRadius:12,background:"#5A7848",display:"flex",alignItems:"center",justifyContent:"center",fontSize:24,flexShrink:0,overflow:"hidden"}}>
-                      {r.photo?<img src={r.photo} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:"🍽️"}
+                      {thumbOf(r)?<img src={thumbOf(r)} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}}/>:"🍽️"}
                     </div>
                     <div style={{flex:1,minWidth:0}}>
-                      <div style={{fontWeight:700,fontSize:15,color:"#1A1A10",marginBottom:3,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{r.name}</div>
+                      <div style={{fontWeight:700,fontSize:15,color:"#1A1A10",marginBottom:4,lineHeight:1.3,overflowWrap:"anywhere"}}>{r.name}</div>
                       <div style={{display:"flex",gap:6,flexWrap:"wrap",alignItems:"center"}}>
+                        {dupIds.has(r.id)&&<span style={{background:"#FFF4E8",border:"1px solid rgba(230,126,34,0.5)",borderRadius:100,padding:"2px 8px",fontSize:11,fontWeight:800,color:"#8B4513"}}>👯 Saved twice</span>}
                         {needsCat(r)&&<span style={{background:"rgba(230,126,34,0.12)",borderRadius:100,padding:"2px 8px",fontSize:11,fontWeight:700,color:"#A0522D"}}>📌 No category</span>}
                         {r.category&&r.category!=="other"&&(()=>{const cat=RECIPE_CATS.find(c=>c.id===r.category);return cat?<span style={{background:"rgba(90,120,72,0.12)",borderRadius:100,padding:"2px 8px",fontSize:11,fontWeight:700,color:"#3A5828"}}>{cat.icon} {cat.label}</span>:null;})()}
                         {r.cuisine&&r.cuisine!=="other"&&(()=>{const cu=RECIPE_CUISINES.find(c=>c.id===r.cuisine);return cu?<span style={{background:"rgba(41,128,185,0.10)",borderRadius:100,padding:"2px 8px",fontSize:11,fontWeight:700,color:"#1a5276"}}>{cu.icon} {cu.label}</span>:null;})()}
@@ -4990,17 +5080,18 @@ export default function App(){
       }
     }catch{}
   },[]);
-  const makeBackup=()=>{
+  const makeBackup=async()=>{
+    const photos=await dishPhotoAll();
     const data={};
     for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k!==BACKUP_KEY)data[k]=localStorage.getItem(k);}
     const d=new Date();
     const stamp=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-    const json=JSON.stringify({app:'ThinkoChores',version:1,savedAt:d.toISOString(),data});
+    const json=JSON.stringify({app:'ThinkoChores',version:1,savedAt:d.toISOString(),data,dishPhotos:photos});
     return {json,name:`ThinkoChores-backup-${stamp}.json`,count:Object.keys(data).length};
   };
   const markBackedUp=()=>{const t=Date.now();try{localStorage.setItem(BACKUP_KEY,String(t));}catch{}setLastBackup(t);};
-  const downloadBackup=()=>{
-    const b=makeBackup();
+  const downloadBackup=async()=>{
+    const b=await makeBackup();
     const blob=new Blob([b.json],{type:'application/json'});
     const url=URL.createObjectURL(blob);
     const a=document.createElement('a');a.href=url;a.download=b.name;document.body.appendChild(a);a.click();
@@ -5009,7 +5100,7 @@ export default function App(){
     alert(`💾 Backup saved!\n\nLook for "${b.name}" in your Downloads folder.\n\nTip: also tap "Save to Google Drive" so a copy is safe even if your phone is lost or cleared.`);
   };
   const shareBackup=async()=>{
-    const b=makeBackup();
+    const b=await makeBackup();
     try{
       const file=new File([b.json],b.name,{type:'application/json'});
       if(navigator.canShare&&navigator.canShare({files:[file]})){
@@ -5031,8 +5122,11 @@ export default function App(){
         if(!window.confirm(`Restore your ThinkoChores backup from ${when}?\n\nThis replaces what's in the app now with the backup.`))return;
         Object.entries(obj.data).forEach(([k,v])=>{try{localStorage.setItem(k,typeof v==='string'?v:JSON.stringify(v));}catch{}});
         markBackedUp();
-        alert('✅ All restored! The app will now reload.');
-        window.location.reload();
+        const ph=obj.dishPhotos&&typeof obj.dishPhotos==='object'?Object.entries(obj.dishPhotos):[];
+        Promise.all(ph.map(([id,url])=>dishPhotoSet(id,url).catch(()=>{}))).finally(()=>{
+          alert('✅ All restored! The app will now reload.');
+          window.location.reload();
+        });
       }catch(e){alert("Sorry — that file couldn't be read. Make sure it's a ThinkoChores backup (.json).");}
     };
     reader.readAsText(file);
