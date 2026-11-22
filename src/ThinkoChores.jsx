@@ -2212,6 +2212,10 @@ function MealPlanner({data,setData,shopData,setShopData,setScreen}) {
   const [showRecipeAi,setShowRecipeAi]=useState(false);
   const [showAddToDay,setShowAddToDay]=useState(false);
   const [ingPickerItems,setIngPickerItems]=useState(null); // null=hidden, array of {text,selected}
+  // Opening a different recipe (or going back) closes any half-finished picker/edit box,
+  // so one recipe's ingredients can never show up on another recipe's page
+  const detailId=recipeDetail?recipeDetail.id:null;
+  useEffect(()=>{setIngPickerItems(null);setShowAddToDay(false);},[detailId]);
   const [recipeDraft,setRecipeDraft]=useState({name:'',description:'',ingredients:'',method:'',url:'',pinUrl:'',photo:'',photos:[],category:'other',cuisine:'other',favourite:false});
   const [recipeFavFilter,setRecipeFavFilter]=useState(false);
 
