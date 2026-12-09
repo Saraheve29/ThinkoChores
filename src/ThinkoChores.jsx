@@ -2351,7 +2351,7 @@ function MealPlanner({data,setData,shopData,setShopData,setScreen}) {
       const rec=meal.recipeId?recipes.find(r=>r.id===meal.recipeId):recipes.find(r=>String(r.name||"").trim().toLowerCase()===String(meal.text||"").trim().toLowerCase());
       const lines=rec?String(rec.ingredients||"").split("\n").map(x=>x.trim()).filter(Boolean):(meal.ingredients||[]).map(i=>i.text);
       const home=pantryKeys();
-      setLeftovers({meal:meal.text,items:lines.flatMap(splitShopLine).filter(t=>!isTapWater(t)&&!home.has(shopKey(t))).map(text=>({text,on:false})),extra:""});
+      setLeftovers({meal:meal.text,items:lines.flatMap(splitShopLine).filter(t=>!isTapWater(t)&&!home.has(shopKey(t))).map(text=>({text,on:false})),extras:["","","","",""]});
     }
   };
 
@@ -3870,12 +3870,18 @@ Rules:
                 <div style={{fontSize:15,color:"#1A1A10"}}>{it.text}</div>
               </div>
             ))}
-            <input value={leftovers.extra} onChange={e=>setLeftovers(l=>({...l,extra:e.target.value}))} placeholder="Something else left? e.g. half a bag of rice"
-              style={{width:"100%",boxSizing:"border-box",marginTop:12,padding:"11px 14px",borderRadius:100,border:"1.5px solid rgba(90,120,72,0.3)",fontSize:14,outline:"none"}}/>
+            <div style={{fontSize:13,fontWeight:800,color:"#2A4020",margin:"14px 0 6px"}}>Anything else left? One per line</div>
+            {leftovers.extras.map((v,xi)=>(
+              <input key={xi} value={v} onChange={e=>{const val=e.target.value;setLeftovers(l=>({...l,extras:l.extras.map((x,k)=>k===xi?val:x)}));}}
+                placeholder={xi===0?"e.g. half a bag of rice":xi===1?"e.g. 2 potatoes":"Another leftover…"}
+                style={{width:"100%",boxSizing:"border-box",marginBottom:8,padding:"11px 14px",borderRadius:100,border:"1.5px solid rgba(90,120,72,0.3)",fontSize:15,outline:"none"}}/>
+            ))}
+            <button onClick={()=>setLeftovers(l=>({...l,extras:[...l.extras,""]}))}
+              style={{width:"100%",padding:"9px",background:"#F3F8EE",color:"#2A4020",border:"1.5px dashed rgba(90,120,72,0.45)",borderRadius:100,fontWeight:700,fontSize:13,cursor:"pointer"}}>+ Add another line</button>
             <div style={{display:"flex",gap:10,marginTop:14}}>
               <button onClick={()=>setLeftovers(null)} style={{flex:1,padding:"12px",background:"rgba(90,80,60,0.08)",color:"#5A4A30",border:"none",borderRadius:100,fontWeight:700,fontSize:14,cursor:"pointer"}}>Nothing left</button>
               <button onClick={()=>{
-                const picked=[...leftovers.items.filter(x=>x.on).map(x=>x.text),...(leftovers.extra.trim()?[leftovers.extra.trim()]:[])];
+                const picked=[...leftovers.items.filter(x=>x.on).map(x=>x.text),...leftovers.extras.map(x=>x.trim()).filter(Boolean)];
                 if(picked.length){addToPantry(picked);alert(`🏠 Saved ${picked.length} thing${picked.length===1?"":"s"} to your cupboard`);}
                 setLeftovers(null);
               }} style={{flex:2,padding:"12px",background:"#5A7848",color:"#fff",border:"none",borderRadius:100,fontWeight:700,fontSize:14,cursor:"pointer"}}>🏠 Save to cupboard</button>
