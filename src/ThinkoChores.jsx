@@ -1462,22 +1462,22 @@ const loadPantry=()=>{try{const v=JSON.parse(localStorage.getItem(PANTRY_KEY)||'
 const savePantry=p=>{try{localStorage.setItem(PANTRY_KEY,JSON.stringify(p));}catch{}};
 const addToPantry=texts=>{
   const p=loadPantry();
-  (texts||[]).flatMap(splitShopLine).forEach(t=>{const key=shopKey(t);if(key&&!isTapWater(t)&&!p.some(x=>x.key===key))p.push({id:Date.now()+Math.random(),text:shopName(t),key,added:Date.now()});});
+  (texts||[]).flatMap(splitShopLine).forEach(t=>{const key=shopKey(t);if(key&&!isTapWater(t)&&!p.some(x=>x.key===key)){const v=String(t).trim();p.push({id:Date.now()+Math.random(),text:v.charAt(0).toUpperCase()+v.slice(1),key,added:Date.now()});}});
   savePantry(p);return p;
 };
 const pantryKeys=()=>new Set(loadPantry().map(x=>x.key));
 const PANTRY_STAPLES=["Salt","Black pepper","Sugar","Plain flour","Olive oil","Vegetable oil","Rice","Pasta","Garlic","Onions","Butter","Tomato puree","Tinned tomatoes","Beef stock cubes","Chicken stock cubes","Mixed herbs","Paprika","Curry powder","Soy sauce","Ketchup","Mayonnaise"];
-function PantryView({pantry,setPantry,onBack}){
+function PantryView({pantry,setPantry,onBack,onTopUp,embedded,onList}){
   const [txt,setTxt]=useState("");
   const add=t=>{const v=String(t||"").trim();if(!v)return;const key=shopKey(v);if(!key||pantry.some(x=>x.key===key))return;setPantry([{id:Date.now()+Math.random(),text:v,key,added:Date.now()},...pantry]);};
   const card={background:"rgba(255,255,255,0.95)",borderRadius:18,padding:"14px",marginBottom:12,border:"1.5px solid rgba(90,120,72,0.2)",boxShadow:"0 2px 10px rgba(0,0,0,0.06)"};
   const have=new Set(pantry.map(x=>x.key));
   return(
-    <div style={{minHeight:"100vh",background:"transparent",fontFamily:"'Segoe UI',sans-serif",paddingBottom:90}}>
-      <Header title="🏠 In my cupboard" onBack={onBack}/>
-      <div style={{padding:"14px"}}>
+    <div style={{minHeight:embedded?0:"100vh",background:"transparent",fontFamily:"'Segoe UI',sans-serif",paddingBottom:90}}>
+      {!embedded&&<Header title="🏠 In my cupboard" onBack={onBack}/>}
+      <div style={{padding:embedded?"8px 16px":"14px"}}>
         <div style={{...card,fontSize:13,color:"#3A4A30",lineHeight:1.55}}>
-          Things you already have at home — leftovers and staples. Anything here is <b>left off</b> when you send a recipe to shopping, so you don't buy it twice. Tap <b>Used up</b> when it runs out.
+          Things you already have at home — leftovers and staples. Anything here is <b>left off</b> when you send a recipe to shopping, so you don't buy it twice. Tap <b>🛒 Top up</b> when it's running low to add it to your shopping list, or <b>Used up</b> when it's gone.
         </div>
         <div style={{...card,display:"flex",gap:8}}>
           <input value={txt} onChange={e=>setTxt(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"){add(txt);setTxt("");}}} placeholder="Add something you have…"
@@ -1500,8 +1500,15 @@ function PantryView({pantry,setPantry,onBack}){
           {pantry.map(x=>(
             <div key={x.id} style={{display:"flex",alignItems:"center",gap:10,padding:"9px 2px",borderTop:"1px solid rgba(90,80,60,0.08)"}}>
               <span style={{fontSize:16}}>🏠</span>
-              <span style={{flex:1,fontSize:15,fontWeight:600,color:"#1A1A10"}}>{x.text}</span>
-              <button onClick={()=>setPantry(pantry.filter(y=>y.id!==x.id))} style={{padding:"6px 12px",borderRadius:100,border:"1px solid rgba(192,57,43,0.3)",background:"#FFF3F1",color:"#c0392b",fontWeight:700,fontSize:12,cursor:"pointer"}}>Used up</button>
+              <span style={{flex:1,minWidth:0,fontSize:15,fontWeight:600,color:"#1A1A10",overflowWrap:"anywhere"}}>
+                {x.text}
+                {onList&&onList(x.key)&&<span style={{display:"block",fontSize:11,fontWeight:800,color:"#2980b9"}}>🛒 On your shopping list</span>}
+              </span>
+              {onTopUp&&!(onList&&onList(x.key))&&<button onClick={()=>onTopUp(x.text)} style={{padding:"6px 10px",borderRadius:100,border:"1px solid rgba(41,128,185,0.35)",background:"#EAF3FA",color:"#1a5276",fontWeight:700,fontSize:12,cursor:"pointer",flexShrink:0}}>🛒 Top up</button>}
+              <button onClick={()=>{
+                setPantry(pantry.filter(y=>y.id!==x.id));
+                if(onTopUp&&!(onList&&onList(x.key))&&window.confirm(`${x.text} used up.\n\nAdd it to your shopping list?`)) onTopUp(x.text);
+              }} style={{padding:"6px 10px",borderRadius:100,border:"1px solid rgba(192,57,43,0.3)",background:"#FFF3F1",color:"#c0392b",fontWeight:700,fontSize:12,cursor:"pointer",flexShrink:0}}>Used up</button>
             </div>
           ))}
         </div>
@@ -1667,7 +1674,9 @@ function ShoppingList({data,setData,setScreen}){
 
   // Navigate to open list
   const active=data.find(l=>l.id===activeId);
-  if(pantryOpen) return <PantryView pantry={pantry} setPantry={setPantry} onBack={()=>setPantryOpen(false)}/>;
+  if(pantryOpen) return <PantryView pantry={pantry} setPantry={setPantry} onBack={()=>setPantryOpen(false)}
+    onTopUp={t=>setData(addToMealShop(data,"🛒 Top-ups",[t]).lists)}
+    onList={k=>(((data||[]).find(isMealShopList)||{}).items||[]).some(i=>!i.done&&shopKey(i.text)===k)}/>;
   if(active) return <ShopListDetail list={active} onOpenRecipe={rid=>{try{localStorage.setItem('thinko_open_recipe',String(rid));localStorage.setItem('thinko_return_list',String(active.id));}catch{}setScreen("meals");}} onBack={()=>setActiveId(null)} onUpdate={u=>setData(ds=>ds.map(l=>l.id===u.id?u:l))} onDelete={id=>{setData(ds=>ds.filter(l=>l.id!==id));setActiveId(null);}}/>;
 
   const orderedLists=(()=>{
@@ -2341,6 +2350,7 @@ function MealPlanner({data,setData,shopData,setShopData,setScreen}) {
     const days=plan.days.map((d,i)=>i===dayIdx?d.filter(m=>m.id!==mealId):d);
     save({...plan,days});
   };
+  const [cupboard,setCupboard]=useState(loadPantry);
   const [leftovers,setLeftovers]=useState(null);   // {meal, items:[{text,on}], extra}
   const toggleMealHad=(dayIdx,mealId)=>{
     const meal=(plan.days[dayIdx]||[]).find(m=>m.id===mealId);
@@ -2780,6 +2790,16 @@ const sendMealToShop=(meal,label)=>{
           transition:"all 0.15s",
           whiteSpace:"nowrap",
         }}>💾 Saved</button>
+        <button onClick={()=>{setCupboard(loadPantry());setMealTab("cupboard");}} style={{
+          background:mealTab==="cupboard"?"#5A7848":"rgba(248,245,236,0.88)",
+          color:mealTab==="cupboard"?"#fff":"#5A5040",
+          border:mealTab==="cupboard"?"none":"1.5px solid rgba(90,80,60,0.2)",
+          borderRadius:100,padding:"10px 16px",
+          fontWeight:700,fontSize:14,cursor:"pointer",
+          boxShadow:mealTab==="cupboard"?"0 2px 10px rgba(90,120,72,0.3)":"none",
+          transition:"all 0.15s",
+          whiteSpace:"nowrap",
+        }}>🏠 Cupboard</button>
         <button onClick={()=>save(init())} style={{
           background:"linear-gradient(135deg,rgba(230,200,180,0.92) 0%,rgba(210,195,220,0.92) 35%,rgba(190,215,200,0.92) 70%,rgba(220,210,185,0.92) 100%)",color:"#5A5040",
           border:"1.5px solid rgba(90,80,60,0.2)",
@@ -3634,6 +3654,11 @@ Rules:
       )}
 
 
+      {mealTab==="cupboard"&&(
+        <PantryView embedded pantry={cupboard} setPantry={p=>{setCupboard(p);savePantry(p);}}
+          onTopUp={t=>{if(!setShopData)return;const res=addToMealShop(shopData,"🛒 Top-ups",[t]);setShopData(res.lists);}}
+          onList={k=>(((shopData||[]).find(isMealShopList)||{}).items||[]).some(i=>!i.done&&shopKey(i.text)===k)}/>
+      )}
       {mealTab==="saved"&&(
         <div style={{padding:"8px 16px 80px"}}>
           {/* Save current week button */}
@@ -3882,7 +3907,7 @@ Rules:
               <button onClick={()=>setLeftovers(null)} style={{flex:1,padding:"12px",background:"rgba(90,80,60,0.08)",color:"#5A4A30",border:"none",borderRadius:100,fontWeight:700,fontSize:14,cursor:"pointer"}}>Nothing left</button>
               <button onClick={()=>{
                 const picked=[...leftovers.items.filter(x=>x.on).map(x=>x.text),...leftovers.extras.map(x=>x.trim()).filter(Boolean)];
-                if(picked.length){addToPantry(picked);alert(`🏠 Saved ${picked.length} thing${picked.length===1?"":"s"} to your cupboard`);}
+                if(picked.length){setCupboard(addToPantry(picked));alert(`🏠 Saved ${picked.length} thing${picked.length===1?"":"s"} to your cupboard`);}
                 setLeftovers(null);
               }} style={{flex:2,padding:"12px",background:"#5A7848",color:"#fff",border:"none",borderRadius:100,fontWeight:700,fontSize:14,cursor:"pointer"}}>🏠 Save to cupboard</button>
             </div>
