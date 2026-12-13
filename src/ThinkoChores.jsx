@@ -2367,8 +2367,11 @@ function MealPlanner({data,setData,shopData,setShopData,setScreen}) {
 
   
   const addIngredient=(dayIdx,mealId,ing)=>{
-    if(!ing.trim())return;
-    const days=plan.days.map((d,di)=>di!==dayIdx?d:d.map(m=>m.id!==mealId?m:{...m,ingredients:[...(m.ingredients||[]),{id:Date.now(),text:ing.trim(),got:false}]}));
+    const parts=String(ing||"").split(/\n|;/).map(x=>x.replace(/^[-•*\s]+/,"").trim()).filter(Boolean);
+    if(!parts.length)return;
+    const home=pantryKeys();
+    const add=parts.map((t,i)=>({id:Date.now()+i+Math.random(),text:t,got:home.has(shopKey(t))}));
+    const days=plan.days.map((d,di)=>di!==dayIdx?d:d.map(m=>m.id!==mealId?m:{...m,ingredients:[...(m.ingredients||[]),...add]}));
     save({...plan,days});
     setIngInput("");
   };
@@ -3803,7 +3806,13 @@ Rules:
                       <>
                       <div key={meal.id} style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:8,rowGap:6,padding:"8px 0",borderTop:"1px solid "+border,opacity:meal.had?0.6:1}}>
                         <div style={{width:6,height:6,borderRadius:"50%",background:textCol,flexShrink:0,opacity:0.6}}/>
-                        <div style={{flex:"1 1 120px",minWidth:0}}><div style={{fontSize:14,fontWeight:600,color:textCol,lineHeight:1.4,textDecoration:meal.had?"line-through":"none"}}>{meal.text}</div>{meal.url&&<UrlBadge url={meal.url}/>}</div>
+                        <div style={{flex:"1 1 120px",minWidth:0}}><div style={{fontSize:14,fontWeight:600,color:textCol,lineHeight:1.4,textDecoration:meal.had?"line-through":"none"}}>{meal.text}</div>{meal.url&&<UrlBadge url={meal.url}/>}
+                          {!meal.recipeId&&(()=>{const n=(meal.ingredients||[]).length;const need=(meal.ingredients||[]).filter(ig=>!ig.got).length;return(
+                            <button onClick={()=>{const key=dayIdx+"-"+meal.id;setExpandedMeal(expandedMeal===key?null:key);}}
+                              style={{display:"inline-block",marginTop:4,padding:"3px 10px",borderRadius:100,border:"1px solid rgba(90,120,72,0.4)",background:"rgba(255,255,255,0.9)",color:"#2A4020",fontSize:12,fontWeight:700,cursor:"pointer"}}>
+                              {n?`🥦 ${n} ingredient${n===1?"":"s"}${need?` · ${need} to buy`:" · all got ✓"}`:"🥦 + Add ingredients"}
+                            </button>);})()}
+                        </div>
                         {meal.recipeId&&(()=>{const linkedRecipe=recipes.find(rx=>rx.id===meal.recipeId);return linkedRecipe?(<button onClick={()=>setRecipeDetail(linkedRecipe)} title="Open recipe" style={{background:"#5A7848",color:"#fff",border:"none",borderRadius:7,width:28,height:28,cursor:"pointer",fontSize:13,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>📖</button>):null;})()}
                         <button onClick={()=>toggleMealHad(dayIdx,meal.id)} title={meal.had?"Mark as not had":"Mark as had — keeps it for next week"} style={{background:meal.had?"#5A7848":"linear-gradient(135deg,rgba(230,200,180,0.92) 0%,rgba(210,195,220,0.92) 35%,rgba(190,215,200,0.92) 70%,rgba(220,210,185,0.92) 100%)",color:meal.had?"#fff":textCol,border:"none",borderRadius:7,width:28,height:28,cursor:"pointer",fontSize:13,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>✓</button>
                         <button onClick={()=>scheduleMeal(meal,label)} title="Calendar" style={{background:"linear-gradient(135deg,rgba(230,200,180,0.92) 0%,rgba(210,195,220,0.92) 35%,rgba(190,215,200,0.92) 70%,rgba(220,210,185,0.92) 100%)",color:textCol,border:"none",borderRadius:7,width:28,height:28,cursor:"pointer",fontSize:12,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>📅</button>
@@ -3830,8 +3839,9 @@ Rules:
                       )}
                       {/* Ingredients panel */}
                       {expandedMeal===(dayIdx+"-"+meal.id)&&(
-                        <div style={{padding:"10px 14px 14px",borderTop:"1px solid "+border,background:"rgba(255,255,255,0.25)"}}>
-                          <div style={{fontFamily:"Georgia,serif",fontWeight:700,fontSize:13,color:textCol,marginBottom:8}}>🥦 Ingredients for {meal.text}</div>
+                        <div style={{padding:"12px 14px 14px",margin:"4px 0 8px",borderRadius:14,background:"rgba(255,255,255,0.95)",border:"1.5px solid rgba(90,120,72,0.3)",boxShadow:"0 2px 10px rgba(0,0,0,0.08)"}}>
+                          <div style={{fontFamily:"Georgia,serif",fontWeight:700,fontSize:15,color:"#1A2810",marginBottom:4}}>🥦 Ingredients for {meal.text}</div>
+                          <div style={{fontSize:12,color:"#5A4A30",lineHeight:1.5,marginBottom:8}}>Add what this meal needs. Tick ✓ anything you already have — the rest go to your shopping list. Things in your 🏠 cupboard are ticked for you.</div>
                           {/* Ingredient list */}
                           <div style={{background:"rgba(255,255,255,0.55)",borderRadius:14,overflow:"hidden"}}>
                           {(meal.ingredients||[]).map((ig,igi)=>(
@@ -3840,7 +3850,7 @@ Rules:
                                 style={{width:20,height:20,borderRadius:5,border:"1.5px solid "+(ig.got?"#5A7848":"rgba(90,120,72,0.4)"),background:ig.got?"#5A7848":"transparent",color:"#fff",cursor:"pointer",flexShrink:0,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11}}>
                                 {ig.got?"✓":""}
                               </button>
-                              <span style={{flex:1,fontSize:13,fontWeight:600,color:textCol,textDecoration:ig.got?"line-through":"none",opacity:ig.got?0.55:1}}>{ig.text}</span>
+                              <span style={{flex:1,fontSize:14,fontWeight:600,color:"#1A1A10",textDecoration:ig.got?"line-through":"none",opacity:ig.got?0.55:1}}>{ig.text}</span>
                               <button onClick={()=>sendSingleIngredientToShop(dayIdx,meal.id,ig.id,meal.text)} title="Send to Shopping list"
                                 style={{background:"rgba(90,120,72,0.12)",border:"1px solid rgba(90,120,72,0.20)",borderRadius:7,width:26,height:26,cursor:"pointer",fontSize:12,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>🛒</button>
                               <button onClick={()=>deleteIng(dayIdx,meal.id,ig.id)} title="Delete"
@@ -3855,7 +3865,7 @@ Rules:
                           <div style={{display:"flex",gap:6,marginTop:8}}>
                             <input value={ingInput} onChange={e=>setIngInput(e.target.value)}
                               onKeyDown={e=>e.key==="Enter"&&addIngredient(dayIdx,meal.id,ingInput)}
-                              placeholder="Add ingredient…"
+                              placeholder="Add ingredient e.g. 500g mince"
                               style={{flex:1,padding:"7px 12px",borderRadius:20,border:`1.5px solid ${border}`,background:"linear-gradient(135deg,rgba(230,200,180,0.92) 0%,rgba(210,195,220,0.92) 35%,rgba(190,215,200,0.92) 70%,rgba(220,210,185,0.92) 100%)",fontSize:13,color:"#1A1A10",outline:"none"}}/>
                             <button onClick={()=>addIngredient(dayIdx,meal.id,ingInput)}
                               style={{background:"linear-gradient(135deg,rgba(230,200,180,0.92) 0%,rgba(210,195,220,0.92) 35%,rgba(190,215,200,0.92) 70%,rgba(220,210,185,0.92) 100%)",border:`1.5px solid ${border}`,borderRadius:20,padding:"7px 14px",fontSize:12,fontWeight:700,color:textCol,cursor:"pointer"}}>+ Add</button>
